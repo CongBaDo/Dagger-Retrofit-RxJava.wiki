@@ -21,7 +21,7 @@ The base presenter will provide two optional methods, onViewCreated() and onView
 Because calling non final methods in the constructor is not safe, we will have to develop the finalinject() method in this class. We will see later how to do this.
 
 
-BaseActivity
+**BaseActivity**
 Now that base view and presenter are define, let us define a base Activity. Each Activity must implement BaseView and be associated to a BasePresenter. Each implementations of the BaseActivity will have to instantiate its BasePresenter.
 
 Because it is possible to do it, we will also override getContext() method in order not to have to do it in each Activity.
@@ -146,5 +146,215 @@ object ContextModule {
     @JvmStatic
     internal fun provideApplication(context: Context): Application {
         return context.applicationContext as Application
+    }
+}`
+
+**Injecting Retrofit**
+We just have to create a NetworkModule class in order to provide Retrofit services. No need to add any property to the class as the network dependencies can be instantiated from scratch.
+
+We will also make the module and provider methods Singleton as they are not associated to any Context:
+`/**
+ * Module which provides all required dependencies about network
+ */
+@Module
+// Safe here as we are dealing with a Dagger 2 module
+@Suppress("unused")
+object NetworkModule {
+    /**
+     * Provides the Post service implementation.
+     * @param retrofit the Retrofit object used to instantiate the service
+     * @return the Post service implementation.
+     */
+    @Provides
+    @Reusable
+    @JvmStatic
+    internal fun providePostApi(retrofit: Retrofit): PostApi {
+        return retrofit.create(PostApi::class.java)
+    }
+
+    /**
+     * Provides the Retrofit object.
+     * @return the Retrofit object
+     */
+    @Provides
+    @Reusable
+    @JvmStatic
+    internal fun provideRetrofitInterface(): Retrofit {
+        return Retrofit.Builder()
+                .baseUrl(BASE_URL)
+                .addConverterFactory(MoshiConverterFactory.create())
+                .addCallAdapterFactory(RxJava2CallAdapterFactory.createWithScheduler(Schedulers.io()))
+                .build()
+    }
+}`
+Now that the modules are developed we can go further to the development of the application itself.
+
+**Post MVP**
+We will add a package ui to the root package of the application, and will add a post package to the ui one in order to add views and presenters related to posts in it.
+
+**PostView**
+The post view will provide three errors:
+
+updatePosts(posts: List<Post>) which will update the list of posts displayed in the view
+showError(error: String) which will display an error message
+showLoading() which will display a ProgressBar
+hideLoading() which will hide the ProgressBar
+So the code of the interface is:
+`/**
+ * Interface providing required method for a view displaying posts
+ */
+interface PostView : BaseView {
+    /**
+     * Updates the previous posts by the specified ones
+     * @param posts the list of posts that will replace existing ones
+     */
+    fun updatePosts(posts: List<Post>)
+
+    /**
+     * Displays an error in the view
+     * @param error the error to display in the view
+     */
+    fun showError(error: String)
+
+    /**
+     * Displays an error in the view
+     * @param errorResId the resource id of the error to display in the view
+     */
+    fun showError(@StringRes errorResId: Int){
+        this.showError(getContext().getString(errorResId))
+    }
+
+    /**
+     * Displays the loading indicator of the view
+     */
+    fun showLoading()
+
+    /**
+     * Hides the loading indicator of the view
+     */
+    fun hideLoading()
+}`
+**Presenter Component and Injection**
+In order to be able to inject the required dependencies to the PostPresenter, we will have to define a PresenterInjector interface in order to provide method to inject it. To be able to do so, first thing we have to do is to create an empty PostPresenter:
+`class PostPresenter(postView: PostView) : BasePresenter<PostView>(postView) {
+    override fun onViewCreated() {
+        TODO("not implemented") //To change body of created functions use File | Settings | File Templates.
+    }
+ 
+    override fun onViewDestroyed() {
+        TODO("not implemented") //To change body of created functions use File | Settings | File Templates.
+    }
+}`
+Let us now add a package named component to the injection package. Once done add a PresenterInjector class which will allow us to inject dependencies from NetworkModule and ContextModule to the PostPresenter we just created:
+
+
+`**
+ * Component providing inject() methods for presenters.
+ */
+@Singleton
+@Component(modules = [(ContextModule::class), (NetworkModule::class)])
+interface PresenterInjector {
+    /**
+     * Injects required dependencies into the specified PostPresenter.
+     * @param postPresenter PostPresenter in which to inject the dependencies
+     */
+    fun inject(postPresenter: PostPresenter)
+
+    @Component.Builder
+    interface Builder {
+        fun build(): PresenterInjector
+
+        fun networkModule(networkModule: NetworkModule): Builder
+        fun contextModule(contextModule: ContextModule): Builder
+
+        @BindsInstance
+        fun baseView(baseView: BaseView): Builder
+    }
+}`
+Now build the project in order to be able to be able to add PresenterInjector as member of the BasePresenter and perform the dependency injection in the inject() method:
+
+`/**
+ * ...
+ * @property injector The injector used to inject required dependencies
+ * ...
+ */
+abstract class BasePresenter<out V : BaseView>(protected val view: V) {
+    /**
+     * The inhector used to inject required dependencies
+     */
+    private val injector: PresenterInjector = DaggerPresenterInjector
+        .builder()
+        .baseView(view)
+        .contextModule(ContextModule)
+        .networkModule(NetworkModule)
+        .build()
+
+    // ...
+
+    /**
+     * Injects the required dependencies
+     */
+    private fun inject() {
+        when (this) {
+            is PostPresenter -> injector.inject(this)
+        }
+    }
+}`
+
+**PostPresenter**
+Because one of the role of PostPresenter is to subscribe to API call events, we will have to add dependencies to RxJava and RxAndroid libraries in the build.gradle file of the module:
+
+`dependencies {
+    //...
+ 
+    //Rx
+    implementation "io.reactivex.rxjava2:rxjava:2.1.9"
+    implementation "io.reactivex.rxjava2:rxandroid:2.0.2"
+}`
+
+What the PostPresenter will have to do is:
+
+Right after the view is created, call the JSONPlaceholder API to retrieve the Posts
+Right after the call is made, show the ProgressBar on the view
+When the API call ends, hide the loader
+If retrieving the posts from the API has been made without any problem, update the retrieved posts in the view
+If retrieving the posts from the API has failed, show the error in the view
+So the final code of PostPresenter is:
+`/**
+ * The Presenter that will present the Post view.
+ * @param postView the Post view to be presented by the presenter
+ * @property postApi the API interface implementation
+ * @property context the context in which the application is running
+ * @property subscription the subscription to the API call
+ */
+class PostPresenter(postView: PostView) : BasePresenter<PostView>(postView) {
+    @Inject
+    lateinit var postApi: PostApi
+
+    private var subscription: Disposable? = null
+
+    override fun onViewCreated() {
+        loadPosts()
+    }
+
+    /**
+     * Loads the posts from the API and presents them in the view when retrieved, or showss error if
+     * any.
+     */
+    fun loadPosts() {
+        view.showLoading()
+        subscription = postApi
+                .getPosts()
+                .observeOn(AndroidSchedulers.mainThread())
+                .subscribeOn(Schedulers.io())
+                .doOnTerminate { view.hideLoading() }
+                .subscribe(
+                        { postList -> view.updatePosts(postList) },
+                        { view.showError(R.string.unknown_error) }
+                )
+    }
+
+    override fun onViewDestroyed() {
+        subscription?.dispose()
     }
 }`
