@@ -1,9 +1,11 @@
 Welcome to the Dagger-Retrofit-RxJava wiki!
+
 Reference link: [https://proandroiddev.com/mvp-architecture-with-kotlin-dagger-2-retrofit-rxandroid-and-databinding-17bffe27393d](https://proandroiddev.com/mvp-architecture-with-kotlin-dagger-2-retrofit-rxandroid-and-databinding-17bffe27393d)
 
 All the ui of our project will be based on base interfaces for views and presenters. So we will add a base package to the root package of the project.
 
 **BaseView**
+
 BaseView will be our view interface which must be implemented by all views of the application.
 
 It will only provide a getContext() method in order the presenter to have access to the Context.
@@ -12,7 +14,9 @@ It will only provide a getContext() method in order the presenter to have access
 I prefer not to provide Singleton Context from AppInjector for two reasons :
 1/ @Singleton means static reference to the Context (Why Having Global Static References to Application Contexts is Probably not the Best Idea)
 2/ Having a component based on the Application class will force you to get the component from the application to the view, then from the view to the presenter.
-BasePresenter
+
+**BasePresenter**
+
 For now, we will define a base presenter on three characteristics:
 
 The base presenter is associated to a view extendingBaseView , this view will be a property of the class and set in the constructor
@@ -22,19 +26,22 @@ Because calling non final methods in the constructor is not safe, we will have t
 
 
 **BaseActivity**
+
 Now that base view and presenter are define, let us define a base Activity. Each Activity must implement BaseView and be associated to a BasePresenter. Each implementations of the BaseActivity will have to instantiate its BasePresenter.
 
 Because it is possible to do it, we will also override getContext() method in order not to have to do it in each Activity.
 
 So, when it comes to code, BaseActivity looks like this:
-`/**
+
+`
+/**
  * Activity all Activity classes of rosso must extend. It provides required methods and presenter
  * instantiation and calls.
  * @param P the type of the presenter the Activity is based on
  */
+
 abstract class BaseActivity<P : BasePresenter<BaseView>> : BaseView, AppCompatActivity() {
     protected lateinit var presenter: P
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         presenter = instantiatePresenter()
@@ -48,10 +55,13 @@ abstract class BaseActivity<P : BasePresenter<BaseView>> : BaseView, AppCompatAc
     override fun getContext(): Context {
         return this
     }
-}`
+}
+`
+
 
 The onViewCreated() and onViewDestroyed() methods of the presenter are not called here because as their names suggest, they are supposed to be called at the end of view creation and destruction. That is why we will call them in final classes.
 **Model**
+
 Now that we have created base presenter and views, let us focus on the model. All is just about defining Post object as it is in the JSONPlaceholder API.
 
 We will simply add a model package to the root package of the application in order to host the Post class:
@@ -66,6 +76,7 @@ We will simply add a model package to the root package of the application in ord
 data class Post(val userId: Int, val id: Int, val title: String, val body: String)`
 
 **Retrofit**
+
 Now that model is done, we will have to retrieve a list of Post from the JSONPlaceholder API. Because we will use Retrofit to do so, we will add it to dependencies of the module’s build.gradle file.
 
 We will also add Retrofit’s adapters and converters as we will use RxJava to subscribe to API calls and Moshi to parse JSON files.
@@ -114,6 +125,7 @@ dependencies {
 }`
 
 **Injecting Context**
+
 We will have to create a module to inject the Context in the presenter. We will name this module ContextModule and will place it in a package module which is placed in a package named injection which has to be added to the root package of your application.
 
 We will take the opportunity to also let ContextModule provide the Application instance.
@@ -150,6 +162,7 @@ object ContextModule {
 }`
 
 **Injecting Retrofit**
+
 We just have to create a NetworkModule class in order to provide Retrofit services. No need to add any property to the class as the network dependencies can be instantiated from scratch.
 
 We will also make the module and provider methods Singleton as they are not associated to any Context:
@@ -190,9 +203,11 @@ object NetworkModule {
 Now that the modules are developed we can go further to the development of the application itself.
 
 **Post MVP**
+
 We will add a package ui to the root package of the application, and will add a post package to the ui one in order to add views and presenters related to posts in it.
 
 **PostView**
+
 The post view will provide three errors:
 
 updatePosts(posts: List<Post>) which will update the list of posts displayed in the view
@@ -302,6 +317,7 @@ abstract class BasePresenter<out V : BaseView>(protected val view: V) {
 }`
 
 **PostPresenter**
+
 Because one of the role of PostPresenter is to subscribe to API call events, we will have to add dependencies to RxJava and RxAndroid libraries in the build.gradle file of the module:
 
 `dependencies {
